@@ -440,6 +440,23 @@ body { background:transparent; }
 .activity-month-grid .activity-cell.rest.today,.activity-month-grid .activity-cell.future.today { transform:scale(.8); box-shadow:inset 0 0 0 2px #e889ad !important; background:#fff; }
 .activity-month-grid button.activity-strength { background:#d9c9f6; }
 .activity-month-grid button.activity-cardio { background:#bcdaf8; }
+.calendar-cell:has(> .outdoor-burst),.activity-day { position:relative; }
+.outdoor-burst { color:#bd4b7a; fill:#ffe6f0; pointer-events:none; }
+.calendar-cell > .outdoor-burst,.activity-day > .outdoor-burst {
+  position:absolute;
+  animation:outdoor-burst .45s ease-out both;
+}
+.calendar-cell > .outdoor-burst { width:17px; height:17px; top:2px; left:calc(50% - 27px); }
+.activity-day > .outdoor-burst { width:clamp(7px,50%,11px); height:auto; top:-2px; right:-2px; }
+.activity-legend .outdoor-burst { width:9px; height:9px; }
+@keyframes outdoor-burst {
+  0% { opacity:0; transform:translate(5px,5px) scale(.2); }
+  65% { opacity:1; transform:translate(-1px,-1px) scale(1.24); }
+  100% { opacity:1; transform:none; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .calendar-cell > .outdoor-burst,.activity-day > .outdoor-burst { animation:none; }
+}
 
 /* Tabs: three items */
 .tabbar { gap:36px; }
@@ -587,7 +604,8 @@ html.detail-open .app-scroll,html.library-open .app-scroll,html.detail-open .top
 .climb-grades strong { display:block; color:var(--ink); font:500 24px/1.2 var(--font-serif); }
 .grade-prefix { position:relative; z-index:2; }
 /* Climbing style segmented control */
-.climb-style { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; padding:4px; margin:0 0 12px; border-radius:16px; background:#fde8f1; }
+.climb-style { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:4px; padding:4px; margin:0 0 12px; border-radius:16px; background:#fde8f1; }
+.climb-environment { background:#f1e9fd; }
 .climb-style button { height:40px; border:0; border-radius:12px; background:transparent; color:#b07a96; font:600 14px var(--font-serif); transition:background .15s, color .15s, box-shadow .15s; }
 .climb-style button.active { background:#fff; color:var(--ink); box-shadow:0 4px 10px rgba(230,150,190,.25); }
 .day-entry-title small.climb-style-tag { padding:2px 8px; border-radius:999px; background:#ffe3ee; color:#c06e92; font-weight:700; }

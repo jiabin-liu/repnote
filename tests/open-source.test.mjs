@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { access, readFile, readdir } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { normalizeActivity, upsertWorkoutStatements } from "../lib/workout-write.ts";
 
 const root = new URL("../", import.meta.url);
 const read = (path) => readFile(new URL(path, root), "utf8");
@@ -103,6 +105,29 @@ test("persists drafts in D1 and computes derived data from completed workouts", 
   assert.match(page, /fetch\("\/api\/draft"/);
   assert.match(page, /window\.addEventListener\("online", retry\)/);
   assert.doesNotMatch(page, /localStorage\.setItem\("repnote-draft-v1"/);
+});
+
+test("stores outdoor climbing styles without grades in the existing workouts table", async () => {
+  const sqlite = new DatabaseSync(":memory:");
+  try {
+    const migrations = (await readdir(new URL("drizzle", root))).filter((name) => name.endsWith(".sql")).sort();
+    for (const migration of migrations) sqlite.exec(await read(`drizzle/${migration}`));
+    const db = { prepare: (sql) => ({ bind: (...values) => () => sqlite.prepare(sql).run(...values) }) };
+    const now = "2026-05-20T12:00:00.000Z";
+    const payload = { id: "climb", exercises: [], maxAttemptGrade: "5.11D", maxSendGrade: "5.11B" };
+    const save = (activity, climbStyle) => {
+      for (const run of upsertWorkoutStatements(db, { ...payload, activity, climbStyle }, "completed", now)) run();
+      const row = sqlite.prepare("SELECT activity, max_attempt_grade, max_send_grade, climb_style FROM workouts WHERE id = ?").get(payload.id);
+      return [normalizeActivity(row.activity), row.max_attempt_grade, row.max_send_grade, row.climb_style];
+    };
+
+    assert.deepEqual(save("climbing", "top_rope"), ["climbing", "5.11D", "5.11B", "top_rope"]);
+    assert.deepEqual(save("climbing_outdoor", "boulder"), ["climbing_outdoor", null, null, "boulder"]);
+    assert.deepEqual(save("climbing_outdoor", "lead"), ["climbing_outdoor", null, null, "lead"]);
+    assert.deepEqual(save("climbing_outdoor", "top_rope"), ["climbing_outdoor", null, null, "lead"]);
+  } finally {
+    sqlite.close();
+  }
 });
 
 test("contains a complete deployment handoff without embedded credentials", async () => {

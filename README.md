@@ -2,6 +2,8 @@
 
 Repnote is a private, self-hosted workout journal for Cloudflare. It records lifting workouts plus one-tap cardio, climbing, and ski days (color-coded on the activity grid and calendar), and an optional private background photo, general notes, exercises, sets, weight, reps, set notes, units, timestamps, drafts, exercise frequency, and true one-rep-max PRs for Bench Press, Squat, and Deadlift.
 
+Under **Climbing**, choose **Outdoor** to log a Lead or Boulder session without grades. Outdoor days use the same pink heart as climbing, with a small burst beside it.
+
 This open-source edition intentionally contains only two primary tabs:
 
 - **Workouts** — create, autosave, finish, edit, filter, browse, and manage exercises.

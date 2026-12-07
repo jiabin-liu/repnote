@@ -1,4 +1,5 @@
 import { getD1 } from "../db/d1";
+import { normalizeActivity } from "./workout-write";
 
 const USER_ID = "owner";
 
@@ -73,7 +74,7 @@ export async function readWorkouts(options: ReadWorkoutsOptions) {
     maxAttemptGrade: row.max_attempt_grade ? String(row.max_attempt_grade) : null,
     maxSendGrade: row.max_send_grade ? String(row.max_send_grade) : null,
     climbStyle: row.climb_style ? String(row.climb_style) : null,
-    activity: ["cardio", "climbing", "ski", "tennis", "pickleball"].includes(String(row.activity)) ? String(row.activity) : "strength",
+    activity: normalizeActivity(row.activity),
     startedAt: row.started_at ? String(row.started_at) : null,
     finishedAt: row.finished_at ? String(row.finished_at) : null,
     unit: row.unit === "lbs" ? "lbs" : "kg",

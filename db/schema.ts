@@ -1,4 +1,5 @@
 import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { ACTIVITIES } from "../lib/workout-write";
 
 export const workouts = sqliteTable("workouts", {
   id: text("id").primaryKey(),
@@ -6,7 +7,7 @@ export const workouts = sqliteTable("workouts", {
   workoutDate: text("workout_date").notNull(),
   status: text("status", { enum: ["draft", "completed"] }).notNull().default("completed"),
   draftOfWorkoutId: text("draft_of_workout_id"),
-  activity: text("activity", { enum: ["strength", "cardio", "climbing", "ski", "tennis", "pickleball"] }).notNull().default("strength"),
+  activity: text("activity", { enum: ACTIVITIES }).notNull().default("strength"),
   // Climbing sessions: hardest route tried and hardest route sent, YDS like "5.11D".
   maxAttemptGrade: text("max_attempt_grade"),
   maxSendGrade: text("max_send_grade"),

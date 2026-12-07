@@ -2,7 +2,8 @@
 /* eslint-disable react-hooks/refs, @next/next/no-img-element -- Native History uses refs; the tiny local SVG favicon needs no image optimizer. */
 
 import { useEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent as ReactTouchEvent } from "react";
-import { CalendarDays, ChartLine, ChevronDown, ChevronsDown, ChevronsUp, MoreHorizontal, Pencil, Plus, Search, Trash2, Trophy, X } from "lucide-react";
+import { CalendarDays, ChartLine, ChevronDown, ChevronsDown, ChevronsUp, MoreHorizontal, Pencil, Plus, Search, Sparkles, Trash2, Trophy, X } from "lucide-react";
+import { normalizeClimbStyle, type Activity } from "../lib/workout-write";
 import TrendsScreen from "./TrendsScreen";
 import GradePicker, { CLIMB_STYLES, climbStyleLabel, DEFAULT_CLIMB_STYLE, DEFAULT_MAX_ATTEMPT_GRADE, DEFAULT_MAX_SEND_GRADE, type ClimbStyle } from "./GradePicker";
 import CustomSelect from "./CustomSelect";
@@ -19,7 +20,8 @@ type PrHighlight = {
   previousBestKg: number | null;
   improvementKg: number | null;
 };
-type Activity = "strength" | "cardio" | "climbing" | "ski" | "tennis" | "pickleball";
+const CLIMB_CATEGORIES = [["climbing", "Indoor"], ["climbing_outdoor", "Outdoor"]] as const;
+type ClimbActivity = typeof CLIMB_CATEGORIES[number][0];
 type Workout = {
   id: string;
   activity?: Activity;
@@ -40,12 +42,21 @@ type Workout = {
 };
 
 const PR_LIFT_NAMES: Record<PrHighlight["lift"], string> = { bench_press: "Bench Press", squat: "Squat", deadlift: "Deadlift" };
-const ACTIVITY_LABELS: Record<Activity, string> = { strength: "Lifting", cardio: "Cardio", climbing: "Climbing", ski: "Ski", tennis: "Tennis", pickleball: "Pickleball" };
-const ACTIVITY_ORDER: Activity[] = ["strength", "climbing", "tennis", "pickleball", "cardio", "ski"];
+const ACTIVITY_LABELS: Record<Activity, string> = { strength: "Lifting", cardio: "Cardio", climbing: "Climbing", climbing_outdoor: "Outdoor climbing", ski: "Ski", tennis: "Tennis", pickleball: "Pickleball" };
+const ACTIVITY_ORDER: Activity[] = ["strength", "climbing", "climbing_outdoor", "tennis", "pickleball", "cardio", "ski"];
 const activityOf = (workout: Workout): Activity => workout.activity ?? "strength";
+const activityColor = (activity: Activity) => activity === "climbing_outdoor" ? "climbing" : activity;
 // A lifting day counts when it has exercises or was imported from the calendar (no sets recorded).
 const countsAsWorkout = (workout: Workout) => activityOf(workout) !== "strength" || workout.exercises.length > 0 || workout.source === "apple-calendar";
 const activitySplit = (activities: Activity[]) => activities.length > 1 ? { background: `linear-gradient(135deg, ${activities.map((activity, i) => `var(--activity-${activity}) ${(i / activities.length) * 100}% ${((i + 1) / activities.length) * 100}%`).join(", ")})` } : undefined;
+const calendarActivity = (activities: Activity[]) => {
+  const colors = [...new Set(activities.map(activityColor))];
+  return {
+    className: `activity-${colors.length > 1 ? "mixed" : colors[0] ?? "strength"}`,
+    style: activitySplit(colors),
+    outdoor: activities.includes("climbing_outdoor"),
+  };
+};
 const formatPrWeight = (weight: number) => new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(weight);
 
 const HISTORY_KEY = "repnote-history-v1";
@@ -234,8 +245,14 @@ function CalendarMonth({ year, month, workouts, collapsed, onToggle, onOpen, onA
           const hasPr = dayWorkouts?.some((workout) => workout.prHighlights?.length);
           const activities = ACTIVITY_ORDER.filter((activity) => dayWorkouts?.some((workout) => activityOf(workout) === activity));
           const key = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-          const className = [`activity-${activities.length > 1 ? "mixed" : activities[0] ?? "strength"}`, hasPr ? "pr-day" : "", key === todayKey ? "today" : ""].filter(Boolean).join(" ");
-          return <span className={`calendar-cell${!dayWorkouts && key === todayKey ? " today" : ""}`} key={day}>{dayWorkouts ? <button className={className} style={activitySplit(activities)} aria-label={`Open ${activities.map((activity) => ACTIVITY_LABELS[activity]).join(" and ")} on ${formatMonthName(month)} ${day}, ${year}${hasPr ? ", personal record" : ""}`} onClick={() => onOpen(key)}>{day}</button> : key === todayKey ? <button type="button" className="today-add" aria-label={`Add a workout for today, ${formatMonthName(month)} ${day}`} onClick={onAddToday}><span>{day}</span><Plus aria-hidden="true" /></button> : day}</span>;
+          const marker = calendarActivity(activities);
+          const className = [marker.className, hasPr ? "pr-day" : "", key === todayKey ? "today" : ""].filter(Boolean).join(" ");
+          return <span className={`calendar-cell${!dayWorkouts && key === todayKey ? " today" : ""}`} key={day}>
+            {dayWorkouts ? <>
+              <button className={className} style={marker.style} aria-label={`Open ${activities.map((activity) => ACTIVITY_LABELS[activity]).join(" and ")} on ${formatMonthName(month)} ${day}, ${year}${hasPr ? ", personal record" : ""}`} onClick={() => onOpen(key)}>{day}</button>
+              {marker.outdoor && <Sparkles className="outdoor-burst" aria-hidden="true" />}
+            </> : key === todayKey ? <button type="button" className="today-add" aria-label={`Add a workout for today, ${formatMonthName(month)} ${day}`} onClick={onAddToday}><span>{day}</span><Plus aria-hidden="true" /></button> : day}
+          </span>;
         })}
       </div></>}
     </section>
@@ -272,13 +289,12 @@ function RepnoteApp() {
   const [showBuildInfo, setShowBuildInfo] = useState(false);
   const [showWorkoutMenu, setShowWorkoutMenu] = useState(false);
   const [showNewEntryMenu, setShowNewEntryMenu] = useState(false);
-  // Climbing step inside the new-entry sheet (also used to edit an existing climbing session's grades).
   // Day the new entry is for (today by default; can be changed to log a past day).
   const [entryDate, setEntryDate] = useState(() => localDateKey());
   const [entryComment, setEntryComment] = useState("");
   const [showEntryComment, setShowEntryComment] = useState(false);
   const [commentEdit, setCommentEdit] = useState<{ id: string; text: string } | null>(null);
-  const [climbForm, setClimbForm] = useState<{ editing: Workout | null; style: ClimbStyle; attempt: string; send: string } | null>(null);
+  const [climbForm, setClimbForm] = useState<{ editing: Workout | null; activity: ClimbActivity; style: ClimbStyle; attempt: string; send: string } | null>(null);
   const [backgroundUpdatedAt, setBackgroundUpdatedAt] = useState<string | null>(null);
   const [backgroundSaving, setBackgroundSaving] = useState(false);
   const backgroundInputRef = useRef<HTMLInputElement>(null);
@@ -679,18 +695,29 @@ function RepnoteApp() {
       setPermissionError(`${ACTIVITY_LABELS[activity]} could not be logged. Check your connection and try again.`);
     }
   };
-  const saveClimbGrades = async (workout: Workout, style: ClimbStyle, attempt: string, send: string) => {
+  const saveClimbSession = async (workout: Workout, fields: Pick<Workout, "climbStyle" | "maxAttemptGrade" | "maxSendGrade">) => {
     setShowNewEntryMenu(false);
     setClimbForm(null);
-    const updated: Workout = { ...workout, climbStyle: style, maxAttemptGrade: attempt, maxSendGrade: send };
+    const updated: Workout = { ...workout, ...fields };
     setHistory((items) => items.map((item) => item.id === workout.id ? updated : item));
     try {
       const response = await fetch(`${apiBase}/workouts`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(updated) });
       if (!response.ok) throw new Error("Save failed");
     } catch {
       setHistory((items) => items.map((item) => item.id === workout.id ? workout : item));
-      setPermissionError("Climbing grades could not be saved. Check your connection and try again.");
+      setPermissionError("Climbing session could not be saved. Check your connection and try again.");
     }
+  };
+  const submitClimbSession = () => {
+    if (!climbForm) return;
+    const { activity, editing, style, attempt, send } = climbForm;
+    const fields = {
+      climbStyle: style,
+      maxAttemptGrade: activity === "climbing" ? attempt : null,
+      maxSendGrade: activity === "climbing" ? send : null,
+    };
+    if (editing) void saveClimbSession(editing, fields);
+    else void logActivity(activity, fields);
   };
   const saveComment = async (workout: Workout, text: string) => {
     setCommentEdit(null);
@@ -705,7 +732,8 @@ function RepnoteApp() {
     }
   };
   const openClimbEditor = (workout: Workout) => {
-    setClimbForm({ editing: workout, style: (workout.climbStyle as ClimbStyle | null | undefined) ?? DEFAULT_CLIMB_STYLE, attempt: workout.maxAttemptGrade ?? DEFAULT_MAX_ATTEMPT_GRADE, send: workout.maxSendGrade ?? DEFAULT_MAX_SEND_GRADE });
+    const activity = workout.activity === "climbing_outdoor" ? "climbing_outdoor" : "climbing";
+    setClimbForm({ editing: workout, activity, style: normalizeClimbStyle(workout.climbStyle, activity) ?? DEFAULT_CLIMB_STYLE, attempt: workout.maxAttemptGrade ?? DEFAULT_MAX_ATTEMPT_GRADE, send: workout.maxSendGrade ?? DEFAULT_MAX_SEND_GRADE });
     setShowNewEntryMenu(true);
   };
   const openNewEntry = (date?: string) => {
@@ -973,10 +1001,32 @@ function RepnoteApp() {
     <div className="history-screen">
       <section className="training-duration-card" aria-label="Workout overview and controls">
         <div className="training-card-top">
-          <div className="training-card-summary"><strong>{recentActivity.workoutDays}</strong><div><span>Workouts · last {ACTIVITY_MONTHS} months</span><span className="activity-legend" aria-label="Activity colors">{ACTIVITY_ORDER.map((activity) => <span key={activity}><i className={`activity-dot activity-${activity}`} aria-hidden="true" />{ACTIVITY_LABELS[activity]}</span>)}</span></div></div>
+          <div className="training-card-summary"><strong>{recentActivity.workoutDays}</strong><div><span>Workouts · last {ACTIVITY_MONTHS} months</span><span className="activity-legend" aria-label="Activity colors">{ACTIVITY_ORDER.map((activity) => <span key={activity}>
+            {activity === "climbing_outdoor" ? <Sparkles className="outdoor-burst" aria-hidden="true" /> : <i className={`activity-dot activity-${activity}`} aria-hidden="true" />}
+            {ACTIVITY_LABELS[activity]}
+          </span>)}</span></div></div>
         </div>
         {/* Cells depend on the browser's local date, so render them only after hydration. */}
-        <div className="activity-months" role="img" aria-label={`Workout days in the last ${ACTIVITY_MONTHS} months: ${recentActivity.workoutDays}`}>{ready && recentActivity.months.map((month) => <div className="activity-month" key={month.key}><b>{month.label}</b><div className="activity-month-grid">{WEEKDAY_INITIALS.map((initial, index) => <span className="activity-weekday" key={`w-${index}`}>{initial}</span>)}{Array.from({ length: month.leadingBlanks }, (_, index) => <i key={`blank-${index}`} className="activity-blank" />)}{month.days.map((day) => day.activities.length ? <button type="button" key={day.key} onClick={() => openDayDetail(day.key)} className={["activity-cell", day.activities.length === 0 ? (day.isFuture ? "future" : "rest") : day.activities.length > 1 ? "activity-mixed" : `activity-${day.activities[0]}`, day.isToday ? "today" : ""].filter(Boolean).join(" ")} style={activitySplit(day.activities)} title={day.isFuture ? undefined : `${formatRecordDate(day.key)}: ${day.activities.length ? `${day.activities.map((activity) => ACTIVITY_LABELS[activity]).join(" + ")}${day.notes.length ? ` (${day.notes.join("; ")})` : ""}` : "rest"}`} /> : <i key={day.key} className={["activity-cell", day.isFuture ? "future" : "rest", day.isToday ? "today" : ""].filter(Boolean).join(" ")} title={day.isFuture ? undefined : `${formatRecordDate(day.key)}: rest`} />)}</div></div>)}</div>
+        <div className="activity-months" role="group" aria-label={`Workout days in the last ${ACTIVITY_MONTHS} months: ${recentActivity.workoutDays}`}>
+          {ready && recentActivity.months.map((month) => <div className="activity-month" key={month.key}>
+            <b>{month.label}</b>
+            <div className="activity-month-grid">
+              {WEEKDAY_INITIALS.map((initial, index) => <span className="activity-weekday" key={`w-${index}`}>{initial}</span>)}
+              {Array.from({ length: month.leadingBlanks }, (_, index) => <i key={`blank-${index}`} className="activity-blank" />)}
+              {month.days.map((day) => {
+                const today = day.isToday ? " today" : "";
+                const date = formatRecordDate(day.key);
+                if (!day.activities.length) return <i key={day.key} className={`activity-cell ${day.isFuture ? "future" : "rest"}${today}`} title={day.isFuture ? undefined : `${date}: rest`} />;
+                const marker = calendarActivity(day.activities);
+                const label = `${date}: ${day.activities.map((activity) => ACTIVITY_LABELS[activity]).join(" + ")}${day.notes.length ? ` (${day.notes.join("; ")})` : ""}`;
+                return <span className="activity-day" key={day.key}>
+                  <button type="button" onClick={() => openDayDetail(day.key)} className={`activity-cell ${marker.className}${today}`} style={marker.style} aria-label={label} title={day.isFuture ? undefined : label} />
+                  {marker.outdoor && <Sparkles className="outdoor-burst" aria-hidden="true" />}
+                </span>;
+              })}
+            </div>
+          </div>)}
+        </div>
         <div className="training-card-filter"><span>Filter</span><CustomSelect className="exercise-filter" ariaLabel="Filter workouts by exercise" value={exerciseFilter} onChange={setExerciseFilter} options={[{ value: "", label: "All exercises" }, ...exerciseFilterOptions.map((name) => ({ value: name, label: name }))]} /><div className="history-controls"><button type="button" className="collapse-all" aria-label={allMonthsCollapsed ? "Expand all months" : "Collapse all months"} title={allMonthsCollapsed ? "Expand all months" : "Collapse all months"} aria-pressed={allMonthsCollapsed} onClick={toggleAllMonths}>{allMonthsCollapsed ? <ChevronsDown aria-hidden="true" /> : <ChevronsUp aria-hidden="true" />}</button></div></div>
       </section>
       {history.length === 0 ? <div className="empty-state"><b>No workouts yet</b><p>Create your first workout with the + button above.</p></div> : filteredHistory.length === 0 ? <div className="empty-state filter-empty"><b>No matching workouts</b><p>No workouts contain {exerciseFilter}.</p><button onClick={() => setExerciseFilter("")}>Clear filter</button></div> : Object.entries(grouped).map(([year, months]) => (
@@ -993,15 +1043,18 @@ function RepnoteApp() {
 
   const newEntryOptions: { activity: Activity; label: string; hint: string }[] = [
     { activity: "strength", label: draft ? (editingWorkoutId ? "Continue editing" : "Continue lifting") : "Lifting", hint: draft ? "Back to your open workout" : "Log sets, reps and weight" },
-    { activity: "climbing", label: "Climbing", hint: "Log your max attempted & sent grades" },
+    { activity: "climbing", label: "Climbing", hint: "Indoor or outdoor" },
     { activity: "tennis", label: "Tennis", hint: "Mark it as a tennis day" },
     { activity: "pickleball", label: "Pickleball", hint: "Mark it as a pickleball day" },
     { activity: "cardio", label: "Cardio", hint: "A run, a hike, a swim…" },
     { activity: "ski", label: "Ski", hint: "Mark it as a ski day" },
   ];
   const chooseNewEntry = (activity: Activity) => {
+    if (activity === "climbing") {
+      setClimbForm({ editing: null, activity, style: DEFAULT_CLIMB_STYLE, attempt: DEFAULT_MAX_ATTEMPT_GRADE, send: DEFAULT_MAX_SEND_GRADE });
+      return;
+    }
     setShowNewEntryMenu(false);
-    if (activity === "climbing") { setShowNewEntryMenu(true); setClimbForm({ editing: null, style: DEFAULT_CLIMB_STYLE, attempt: DEFAULT_MAX_ATTEMPT_GRADE, send: DEFAULT_MAX_SEND_GRADE }); return; }
     if (activity !== "strength") { void logActivity(activity); return; }
     if (workoutDetailOpen) {
       // Leave the day page's history entry in place so "back" from the editor returns to it.
@@ -1095,16 +1148,27 @@ function RepnoteApp() {
 
       {showNewEntryMenu && <div className="new-entry-sheet-backdrop" onClick={closeNewEntrySheet}><section className="new-entry-sheet" role="dialog" aria-modal="true" aria-labelledby="new-entry-title" onClick={(event) => event.stopPropagation()}>
         {climbForm ? <>
-          <header><h2 id="new-entry-title">{climbForm.editing ? "Edit climbing session" : "Climbing session"} ♡{!climbForm.editing && entryDate !== localDateKey() && <small className="sheet-date">{formatEntryDate(entryDate)}</small>}</h2><button type="button" className="sheet-close" aria-label="Close" onClick={closeNewEntrySheet}><X aria-hidden="true" /></button></header>
-          <div className="climb-style" role="radiogroup" aria-label="Climbing style">{CLIMB_STYLES.map((option) => <button type="button" role="radio" key={option.value} aria-checked={climbForm.style === option.value} className={climbForm.style === option.value ? "active" : ""} onClick={() => setClimbForm((form) => form && { ...form, style: option.value })}>{option.label}</button>)}</div>
-          <div className="climb-pickers">
+          <header><h2 id="new-entry-title">{climbForm.editing ? "Edit " : ""}{climbForm.activity === "climbing_outdoor" ? "Outdoor climbing" : climbForm.editing ? "climbing session" : "Climbing session"} ♡{!climbForm.editing && entryDate !== localDateKey() && <small className="sheet-date">{formatEntryDate(entryDate)}</small>}</h2><button type="button" className="sheet-close" aria-label="Close" onClick={closeNewEntrySheet}><X aria-hidden="true" /></button></header>
+          {!climbForm.editing && <div className="climb-style climb-environment" role="group" aria-label="Climbing category">
+            {CLIMB_CATEGORIES.map(([activity, label]) => <button
+              type="button"
+              key={activity}
+              aria-pressed={climbForm.activity === activity}
+              className={climbForm.activity === activity ? "active" : ""}
+              onClick={() => setClimbForm((form) => form && { ...form, activity, style: normalizeClimbStyle(form.style, activity) ?? DEFAULT_CLIMB_STYLE })}
+            >{label}</button>)}
+          </div>}
+          <div className="climb-style" role="radiogroup" aria-label="Climbing style">
+            {CLIMB_STYLES.filter((option) => climbForm.activity === "climbing" || option.value !== "top_rope").map((option) => <button type="button" role="radio" key={option.value} aria-checked={climbForm.style === option.value} className={climbForm.style === option.value ? "active" : ""} onClick={() => setClimbForm((form) => form && { ...form, style: option.value })}>{option.label}</button>)}
+          </div>
+          {climbForm.activity === "climbing" && <div className="climb-pickers">
             <GradePicker label="Max attempted" value={climbForm.attempt} onChange={(attempt) => setClimbForm((form) => form && { ...form, attempt })} />
             <GradePicker label="Max sent" value={climbForm.send} onChange={(send) => setClimbForm((form) => form && { ...form, send })} />
-          </div>
+          </div>}
           {!climbForm.editing && <div className="entry-comment">{showEntryComment || entryComment ? <textarea autoFocus={!entryComment} aria-label="Comment" placeholder="How did it feel? (optional)" maxLength={2000} value={entryComment} onChange={(event) => setEntryComment(event.target.value)} /> : <button type="button" className="entry-comment-toggle" onClick={() => setShowEntryComment(true)}>♡ Add a comment <small>(optional)</small></button>}</div>}
           <div className="climb-actions">
             {!climbForm.editing && <button type="button" className="climb-back" onClick={() => setClimbForm(null)}>Back</button>}
-            <button type="button" className="climb-save" onClick={() => climbForm.editing ? void saveClimbGrades(climbForm.editing, climbForm.style, climbForm.attempt, climbForm.send) : void logActivity("climbing", { climbStyle: climbForm.style, maxAttemptGrade: climbForm.attempt, maxSendGrade: climbForm.send })}>{climbForm.editing ? "Save" : "Log climbing"}</button>
+            <button type="button" className="climb-save" onClick={submitClimbSession}>{climbForm.editing ? "Save" : "Log climbing"}</button>
           </div>
         </> : <>
           <header><h2 id="new-entry-title">{entryDate === localDateKey() ? "What did you do today?" : "What did you do?"} ♡</h2><button type="button" className="sheet-close" aria-label="Close" onClick={closeNewEntrySheet}><X aria-hidden="true" /></button></header>
@@ -1124,9 +1188,13 @@ function RepnoteApp() {
         <div className="day-entries">{selectedDayWorkouts.map((workout) => {
           const activity = activityOf(workout);
           const fromCalendar = workout.source === "apple-calendar";
-          return <section className={`day-entry activity-${activity}`} key={workout.id}>
-            <header className="day-entry-header"><span className="day-entry-title"><i className={`activity-dot activity-${activity}`} aria-hidden="true" />{ACTIVITY_LABELS[activity]}{activity === "climbing" && climbStyleLabel(workout.climbStyle) && <small className="climb-style-tag">{climbStyleLabel(workout.climbStyle)}</small>}{fromCalendar && workout.note && <small>{workout.note}</small>}</span>
-              <span className="day-entry-actions">{activity === "strength" && <button className="edit-workout" aria-label="Edit workout" title="Edit workout" onClick={() => editWorkout(workout)}><Pencil aria-hidden="true" /></button>}{activity === "climbing" && <button className="edit-workout" aria-label="Edit climbing grades" title="Edit grades" onClick={() => openClimbEditor(workout)}><Pencil aria-hidden="true" /></button>}{confirmDeleteId === workout.id ? <><button className="day-entry-cancel" onClick={() => setConfirmDeleteId(null)}>Keep</button><button className="day-entry-delete confirm" onClick={() => void deleteWorkout(workout)}>Delete</button></> : <button className="day-entry-delete" aria-label={`Delete ${ACTIVITY_LABELS[activity]}`} title="Delete" onClick={() => setConfirmDeleteId(workout.id)}><Trash2 aria-hidden="true" /></button>}</span>
+          const color = activityColor(activity);
+          const isClimbing = color === "climbing";
+          const styleLabel = isClimbing ? climbStyleLabel(workout.climbStyle) : null;
+          const climbEditLabel = activity === "climbing_outdoor" ? "Edit climbing style" : "Edit climbing grades";
+          return <section className={`day-entry activity-${color}`} key={workout.id}>
+            <header className="day-entry-header"><span className="day-entry-title"><i className={`activity-dot activity-${color}`} aria-hidden="true" />{ACTIVITY_LABELS[activity]}{styleLabel && <small className="climb-style-tag">{styleLabel}</small>}{fromCalendar && workout.note && <small>{workout.note}</small>}</span>
+              <span className="day-entry-actions">{activity === "strength" && <button className="edit-workout" aria-label="Edit workout" title="Edit workout" onClick={() => editWorkout(workout)}><Pencil aria-hidden="true" /></button>}{isClimbing && <button className="edit-workout" aria-label={climbEditLabel} title={climbEditLabel} onClick={() => openClimbEditor(workout)}><Pencil aria-hidden="true" /></button>}{confirmDeleteId === workout.id ? <><button className="day-entry-cancel" onClick={() => setConfirmDeleteId(null)}>Keep</button><button className="day-entry-delete confirm" onClick={() => void deleteWorkout(workout)}>Delete</button></> : <button className="day-entry-delete" aria-label={`Delete ${ACTIVITY_LABELS[activity]}`} title="Delete" onClick={() => setConfirmDeleteId(workout.id)}><Trash2 aria-hidden="true" /></button>}</span>
             </header>
             {activity === "strength" && !fromCalendar && workout.startedAt && workout.finishedAt && <div className="time-strip"><div><span>START</span><strong>{formatClock(workout.startedAt)}</strong></div><i>→</i><div><span>FINISH</span><strong>{formatClock(workout.finishedAt)}</strong></div><div><span>DURATION</span><strong>{duration(workout.startedAt, workout.finishedAt)}</strong></div></div>}
             {activity === "climbing" && (workout.maxAttemptGrade || workout.maxSendGrade) && <div className="climb-grades"><div><span>Max attempted</span><strong>{workout.maxAttemptGrade ?? "—"}</strong></div><div><span>Max sent</span><strong>{workout.maxSendGrade ?? "—"}</strong></div></div>}
